@@ -52,6 +52,20 @@ router.get("/appointments", requireRole("patient", "doctor"), async (req, res) =
     .populate("patient doctor", "name").populate("hospital", "name"));
 });
 
+router.put("/appointments/:id/cancel", requireRole("patient"), async (req, res) => {
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: req.params.id, patient: req.user.id, status: "pending" },
+    { status: "cancelled" },
+    { new: true, runValidators: true }
+  );
+  if (!updated) {
+    const owned = await Appointment.exists({ _id: req.params.id, patient: req.user.id });
+    if (!owned) return res.status(404).json({ message: "Appointment not found" });
+    return res.status(409).json({ message: "Only pending appointments can be cancelled" });
+  }
+  res.json({ status: updated.status });
+});
+
 router.put("/appointments/:id", requireRole("doctor"), validate(change), async (req, res) => {
   const updated = await Appointment.findOneAndUpdate(
     { _id: req.params.id, doctor: req.user.id, status: from[req.body.status] },

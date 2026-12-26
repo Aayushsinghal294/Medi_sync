@@ -1,8 +1,16 @@
 export default function Hero({ busy }) {
   return (
     <header className={`hero ${busy ? "busy" : ""}`}>
-      <h1>Reach care sooner</h1>
-      <p>Compare beds, doctors and travel time at hospitals near you.</p>
+      <div className="hero-copy">
+        <p className="hero-eyebrow"><span className="hero-spark" aria-hidden="true" />CARE, CLOSER TO YOU</p>
+        <h1>Find the right care, sooner.</h1>
+        <p>See nearby hospital beds, on-duty doctors, and estimated travel time in one place.</p>
+        <div className="hero-points" aria-label="What you can compare">
+          <span><b>01</b> Bed availability</span>
+          <span><b>02</b> Doctors on duty</span>
+          <span><b>03</b> Travel estimates</span>
+        </div>
+      </div>
       <svg viewBox="0 0 400 90" role="img" aria-label="An ambulance driving to a hospital">
         <rect x="320" y="14" width="66" height="58" rx="4" fill="#fff" />
         <path className="beat" d="M346 24h14v12h12v14h-12v12h-14V50h-12V36h12z" fill="#D7263D" />

@@ -20,6 +20,7 @@ export default function Portal() {
   const [user, setUser] = useState(storedPortalUser);
   const [signUp, setSignUp] = useState(false);
   const [list, setList] = useState([]);
+  const [appointmentFilter, setAppointmentFilter] = useState("all");
   const [doctors, setDoctors] = useState([]);
   const [call, setCall] = useState("");
   const [message, setMessage] = useState("");
@@ -120,7 +121,10 @@ export default function Portal() {
 
   const isDoctor = user.role === "doctor";
   const history = list.filter((a) => a.status === "completed");
-  const activeAppointments = list.filter((a) => a.status !== "completed" && a.status !== "declined");
+  const activeAppointments = list.filter((a) =>
+    !["completed", "declined", "cancelled"].includes(a.status));
+  const visibleAppointments = list.filter((a) =>
+    a.status !== "completed" && (appointmentFilter === "all" || a.status === appointmentFilter));
 
   const card = (a) => (
     <article className="appointment-card" key={a._id}>
@@ -132,6 +136,16 @@ export default function Portal() {
       <p><strong>Reason:</strong> {a.reason}</p>
       {a.notes && <div className="medical-notes"><strong>Doctor’s notes</strong><p>{a.notes}</p></div>}
       {a.status === "accepted" && <button disabled={busy} onClick={() => setCall(a._id)}>Join video call</button>}
+      {!isDoctor && a.status === "pending" && (
+        <button type="button" className="button-secondary" disabled={busy}
+          onClick={() => {
+            if (!confirm("Cancel this appointment request?")) return;
+            run(async () => {
+              await api(`/care/appointments/${a._id}/cancel`, "PUT");
+              await load();
+            }, "Appointment request cancelled");
+          }}>Cancel request</button>
+      )}
       {isDoctor && a.status === "pending" && ["accepted", "declined"].map((status) => (
         <button type="button" key={status} disabled={busy} className={status === "declined" ? "button-secondary" : ""}
           onClick={() => run(async () => {
@@ -210,11 +224,21 @@ export default function Portal() {
       <section className="appointment-section">
         <div className="section-heading">
           <div><p className="eyebrow">KEEP TRACK</p><h2>{isDoctor ? "Appointment requests" : "Your appointments"}</h2></div>
-          <span>{list.filter((a) => a.status !== "completed").length} total</span>
+          <label className="filter-control">Filter by status
+            <select value={appointmentFilter} onChange={(e) => setAppointmentFilter(e.target.value)}>
+              <option value="all">All requests</option>
+              <option value="pending">Pending</option>
+              <option value="accepted">Accepted</option>
+              <option value="declined">Declined</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
         </div>
-        {list.filter((a) => a.status !== "completed").length
-          ? list.filter((a) => a.status !== "completed").map(card)
-          : <p className="empty-state">{isDoctor ? "No appointment requests yet." : "No appointments yet. Use the form above to request one."}</p>}
+        {visibleAppointments.length
+          ? visibleAppointments.map(card)
+          : <p className="empty-state">{appointmentFilter === "all"
+            ? isDoctor ? "No appointment requests yet." : "No appointments yet. Use the form above to request one."
+            : `No ${appointmentFilter} appointments.`}</p>}
       </section>
 
       <section className="appointment-section">

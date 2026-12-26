@@ -94,6 +94,16 @@ export default function Search() {
       <Hero busy={busy} />
       <main className="patient">
         <form className="search" onSubmit={search}>
+          <div className="search-heading">
+            <div>
+              <p className="eyebrow">PERSONALISED NEARBY SEARCH</p>
+              <h2>What kind of care do you need?</h2>
+            </div>
+            <p className="location-note">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" /><circle cx="12" cy="9" r="2.3" /></svg>
+              Your location helps find nearby care
+            </p>
+          </div>
           <label>Problem or department
             <input required value={treatment} onChange={(e) => setTreatment(e.target.value)}
               placeholder="e.g. cardiology or heart attack" />
@@ -105,7 +115,10 @@ export default function Search() {
               <option value="ventilator">Ventilator</option>
             </select>
           </label>
-          <button disabled={busy}>{busy ? "Searching…" : "Find hospitals"}</button>
+          <button className="search-button" disabled={busy}>
+            {busy ? "Searching…" : "Find hospitals"}
+            {!busy && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>}
+          </button>
         </form>
         <p className="search-status" role="status" aria-live="polite">{busy ? "" : message}</p>
         {liveStatus && <p className="live-status" role="status" aria-live="polite">{liveStatus}</p>}
