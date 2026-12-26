@@ -3,10 +3,12 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
+import { schemas, validate } from "../validate.js";
+
 const router = Router();
 
 // Public sign-up always creates a patient
-router.post("/register", async (req, res) => {
+router.post("/register", validate(schemas.account), async (req, res) => {
   const { name, email, password } = req.body;
   if (typeof email !== "string" || typeof password !== "string" || password.length < 8) {
     return res.status(400).json({ message: "Email and a password of 8+ characters are required" });
@@ -18,7 +20,7 @@ router.post("/register", async (req, res) => {
   res.status(201).json({ message: "Registered" });
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", validate(schemas.login), async (req, res) => {
   const { email, password } = req.body;
   if (typeof email !== "string" || typeof password !== "string") {
     return res.status(400).json({ message: "Email and password are required" });
@@ -32,7 +34,7 @@ router.post("/login", async (req, res) => {
     process.env.JWT_SECRET,
     { expiresIn: "1d" }
   );
-  res.json({ token, role: user.role, name: user.name });
+  res.json({ token, role: user.role, name: user.name, hospital: user.hospital });
 });
 
 export default router;

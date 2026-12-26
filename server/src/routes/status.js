@@ -6,6 +6,8 @@ import Department from "../models/Department.js";
 import User from "../models/User.js";
 import { requireRole } from "../middleware/auth.js";
 
+import { schemas, validate } from "../validate.js";
+
 const router = Router();
 const editor = requireRole("admin", "staff");
 const options = { new: true, upsert: true, runValidators: true };
@@ -21,7 +23,7 @@ async function ownHospital(req, res, next) {
   next();
 }
 
-router.post("/:id/staff", requireRole("admin"), ownHospital, async (req, res) => {
+router.post("/:id/staff", requireRole("admin"), ownHospital, validate(schemas.account), async (req, res) => {
   const { name, email, password } = req.body;
   if (typeof email !== "string" || typeof password !== "string" || password.length < 8) {
     return res.status(400).json({ message: "Email and a password of 8+ characters are required" });
@@ -36,8 +38,11 @@ router.post("/:id/staff", requireRole("admin"), ownHospital, async (req, res) =>
   res.status(201).json({ message: "Staff account created" });
 });
 
-router.put("/:id/beds/:type", editor, ownHospital, async (req, res) => {
-  const { total, available, nextFreeInMin = 0 } = req.body;
+router.put("/:id/beds/:type", editor, ownHospital, validate(schemas.bed), async (req, res) => {
+  const { total, available, nextFreeInMin } = req.body;
+  if (!["general", "icu", "ventilator"].includes(req.params.type)) {
+    return res.status(400).json({ message: "Unknown bed type" });
+  }
   if (!Number.isInteger(total) || !Number.isInteger(available) || available > total) {
     return res.status(400).json({ message: "Send whole numbers, with available not above total" });
   }
@@ -48,13 +53,22 @@ router.put("/:id/beds/:type", editor, ownHospital, async (req, res) => {
   ));
 });
 
-router.put("/:id/departments/:name", editor, ownHospital, async (req, res) => {
+router.put("/:id/departments/:name", editor, ownHospital, validate(schemas.department), async (req, res) => {
   const { treatments, doctorOnDuty, avgWaitMin } = req.body;
   res.json(await Department.findOneAndUpdate(
     { hospital: req.params.id, name: req.params.name.toLowerCase() },
     { treatments, doctorOnDuty, avgWaitMin },
     options
   ));
+});
+
+// Current values for the dashboard, including unverified hospitals
+router.get("/:id/manage", editor, ownHospital, async (req, res) => {
+  const [beds, departments] = await Promise.all([
+    Bed.find({ hospital: req.params.id }),
+    Department.find({ hospital: req.params.id })
+  ]);
+  res.json({ beds, departments });
 });
 
 router.get("/:id/status", async (req, res) => {

@@ -1,0 +1,166 @@
+import { useEffect, useState } from "react";
+
+import Incoming from "./Incoming.jsx";
+
+const SERVER = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API = `${SERVER}/api`;
+
+async function api(path, method = "GET", body, token) {
+  const res = await fetch(API + path, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: body && JSON.stringify(body)
+  });
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(data.message);
+  return data;
+}
+
+// A small form: collects named fields and hands them to onSave
+function Form({ title, fields, values = {}, onSave }) {
+  const [message, setMessage] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const form = e.target;
+    try {
+      await onSave(Object.fromEntries(new FormData(form)));
+      setMessage("Saved");
+    } catch (err) {
+      setMessage(err.message);
+    }
+  }
+  return (
+    <form onSubmit={submit}>
+      <h3>{title}</h3>
+      {fields.map(([name, label, type = "text", options]) => (
+        <label key={name}>{label}
+          {options
+            ? <select name={name} defaultValue={values[name]}>{options.map((o) => <option key={o}>{o}</option>)}</select>
+            : <input name={name} type={type} step="any" defaultValue={values[name]} required />}
+        </label>
+      ))}
+      <button>Save</button>
+      <p>{message}</p>
+    </form>
+  );
+}
+
+export default function Dashboard() {
+  const [user, setUser] = useState(() => JSON.parse(sessionStorage.getItem("user") || "null"));
+  const [hospitals, setHospitals] = useState([]);
+  const [selected, setSelected] = useState("");
+  const [details, setDetails] = useState(null);
+  const [dept, setDept] = useState("");
+  const isAdmin = user?.role === "admin";
+  const id = isAdmin ? selected : user?.hospital;
+  const send = (path, method, body) => api(path, method, body, user.token);
+  const load = () => send("/hospitals/all").then(setHospitals).catch(() => logout());
+
+  useEffect(() => { if (isAdmin) load(); }, [user]);
+
+  const loadDetails = () => send(`/hospitals/${id}/manage`).then(setDetails);
+  useEffect(() => {
+    setDetails(null);
+    setDept("");
+    if (!user || !id) return;
+    let current = true;
+    send(`/hospitals/${id}/manage`)
+      .then((data) => current && setDetails(data))
+      .catch(() => current && logout());
+    return () => { current = false; };
+  }, [user, id]);
+
+  function logout() {
+    sessionStorage.removeItem("user");
+    setUser(null);
+  }
+
+  if (!user) {
+    return (
+      <main>
+        <Form title="Staff / admin login"
+          fields={[["email", "Email", "email"], ["password", "Password", "password"]]}
+          onSave={async (values) => {
+            const data = await api("/auth/login", "POST", values);
+            if (data.role === "patient") throw new Error("Not allowed");
+            sessionStorage.setItem("user", JSON.stringify(data));
+            setUser(data);
+          }} />
+      </main>
+    );
+  }
+
+  const current = hospitals.find((h) => h._id === selected);
+  return (
+    <main>
+      <p>{user.name} ({user.role}) <button onClick={logout}>Log out</button></p>
+
+      {isAdmin && <>
+        <Form title="Add hospital"
+          fields={[["name", "Name"], ["address", "Address"], ["phone", "Phone"],
+            ["lat", "Latitude", "number"], ["lng", "Longitude", "number"]]}
+          onSave={async ({ lat, lng, ...rest }) => {
+            await send("/hospitals", "POST",
+              { ...rest, location: { type: "Point", coordinates: [+lng, +lat] } });
+            await load();
+          }} />
+        <h3>Manage hospital</h3>
+        <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+          <option value="">Choose a hospital</option>
+          {hospitals.map((h) => <option key={h._id} value={h._id}>{h.name}</option>)}
+        </select>
+        {current && <p>
+          <button onClick={async () => {
+            await send(`/hospitals/${id}`, "PUT", { verified: !current.verified });
+            load();
+          }}>{current.verified ? "Unverify" : "Verify"}</button>{" "}
+          <button onClick={async () => {
+            if (!confirm(`Delete ${current.name}?`)) return;
+            await send(`/hospitals/${id}`, "DELETE");
+            setSelected("");
+            load();
+          }}>Delete</button>
+        </p>}
+      </>}
+
+      {id && details && <div key={id}>
+        <Incoming send={send} hospital={id} />
+        {["general", "icu", "ventilator"].map((type) => (
+          <Form key={type} title={`${type} beds`}
+            values={details.beds.find((b) => b.type === type)}
+            fields={[["total", "Total beds", "number"], ["available", "Available now", "number"],
+              ["nextFreeInMin", "Next bed free in (minutes, 0 if unknown)", "number"]]}
+            onSave={async ({ total, available, nextFreeInMin }) => {
+              await send(`/hospitals/${id}/beds/${type}`, "PUT",
+                { total: +total, available: +available, nextFreeInMin: +nextFreeInMin });
+              await loadDetails();
+            }} />
+        ))}
+        <h3>Departments</h3>
+        <select value={dept} onChange={(e) => setDept(e.target.value)}>
+          <option value="">New department</option>
+          {details.departments.map((d) => <option key={d._id}>{d.name}</option>)}
+        </select>
+        <Form key={dept} title={dept || "New department"}
+          values={(() => {
+            const d = details.departments.find((x) => x.name === dept);
+            return d && { ...d, treatments: d.treatments.join(", "), doctorOnDuty: d.doctorOnDuty ? "yes" : "no" };
+          })()}
+          fields={[["name", "Department name"], ["treatments", "Treatments (comma separated)"],
+            ["doctorOnDuty", "Doctor on duty", "text", ["yes", "no"]],
+            ["avgWaitMin", "Average wait (minutes)", "number"]]}
+          onSave={async ({ name, treatments, doctorOnDuty, avgWaitMin }) => {
+            await send(`/hospitals/${id}/departments/${encodeURIComponent(name.trim())}`, "PUT", {
+              treatments: treatments.split(",").map((t) => t.trim()).filter(Boolean),
+              doctorOnDuty: doctorOnDuty === "yes",
+              avgWaitMin: +avgWaitMin
+            });
+            await loadDetails();
+          }} />
+        {isAdmin && <Form title="Create staff account"
+          fields={[["name", "Name"], ["email", "Email", "email"], ["password", "Password (8+)", "password"]]}
+          onSave={(values) => send(`/hospitals/${id}/staff`, "POST", values)} />}
+      </div>}
+    </main>
+  );
+}

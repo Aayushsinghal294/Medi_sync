@@ -5,6 +5,8 @@ import Department from "../models/Department.js";
 import User from "../models/User.js";
 import { requireRole } from "../middleware/auth.js";
 
+import { schemas, validate } from "../validate.js";
+
 const router = Router();
 const admin = requireRole("admin");
 
@@ -16,11 +18,11 @@ router.get("/all", admin, async (req, res) => {
   res.json(await Hospital.find());
 });
 
-router.post("/", admin, async (req, res) => {
+router.post("/", admin, validate(schemas.hospital), async (req, res) => {
   res.status(201).json(await Hospital.create(req.body));
 });
 
-router.put("/:id", admin, async (req, res) => {
+router.put("/:id", admin, validate(schemas.hospital.partial()), async (req, res) => {
   const hospital = await Hospital.findByIdAndUpdate(req.params.id, req.body, {
     new: true, runValidators: true
   });
