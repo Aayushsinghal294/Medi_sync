@@ -1,0 +1,7 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f4f7f8; color: #17252a; }
+main { max-width: 36rem; margin: auto; padding: 1rem; }
+form { display: grid; gap: .5rem; }
+input, select, button { font: inherit; padding: .7rem; }
+article { background: #fff; padding: 1rem; margin-bottom: .75rem; border-radius: .5rem; }
+.emergency { display: block; background: #c62828; color: #fff; text-align: center; padding: .8rem; border-radius: .5rem; }
+.stale { color: #a15c00; }

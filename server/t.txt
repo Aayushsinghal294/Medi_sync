@@ -1,0 +1,5 @@
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMmQxZTBiNDEwYzg0ZTI3ZjRkMDA1YiIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5ODEyNTg5OCwiZXhwIjoxNzk4MjEyMjk4fQ.FUPTTwH1rKmOrkht87w2PIwFBNkagI8xWGOD1lQZzoM",
+  "role": "admin",
+  "name": "Admin"
+}
