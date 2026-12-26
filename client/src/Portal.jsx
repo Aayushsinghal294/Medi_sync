@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import VideoCall from "./VideoCall.jsx";
+import MedicationTracker from "./MedicationTracker.jsx";
 
 const SERVER = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
@@ -16,7 +17,7 @@ function localDateTimeMin() {
   return local.toISOString().slice(0, 16);
 }
 
-export default function Portal() {
+export default function Portal({ onContextChange }) {
   const [user, setUser] = useState(storedPortalUser);
   const [signUp, setSignUp] = useState(false);
   const [list, setList] = useState([]);
@@ -25,8 +26,9 @@ export default function Portal() {
   const [call, setCall] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [appointmentsLoaded, setAppointmentsLoaded] = useState(false);
 
-  async function api(path, method = "GET", body) {
+  const api = useCallback(async (path, method = "GET", body) => {
     const res = await fetch(`${SERVER}/api${path}`, {
       method,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${user?.token}` },
@@ -36,8 +38,11 @@ export default function Portal() {
     if (res.status === 401 && user) logout();
     if (!res.ok) throw new Error(data.message);
     return data;
-  }
-  const load = () => api("/care/appointments").then(setList).catch((e) => setMessage(e.message));
+  }, [user]);
+  const load = () => api("/care/appointments").then((appointments) => {
+    setList(appointments);
+    setAppointmentsLoaded(true);
+  }).catch((e) => setMessage(e.message));
 
   function logout() {
     sessionStorage.removeItem("portal");
@@ -46,7 +51,20 @@ export default function Portal() {
     setDoctors([]);
     setCall("");
     setMessage("");
+    setAppointmentsLoaded(false);
   }
+
+  useEffect(() => {
+    const appointments = appointmentsLoaded ? {
+      pending: list.filter((appointment) => appointment.status === "pending").length,
+      accepted: list.filter((appointment) => appointment.status === "accepted").length,
+      completed: list.filter((appointment) => appointment.status === "completed").length
+    } : null;
+    onContextChange({
+      userRole: user?.role || null,
+      appointments
+    });
+  }, [appointmentsLoaded, list, onContextChange, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -189,6 +207,8 @@ export default function Portal() {
 
       {message && <p className="notice" role="status" aria-live="polite">{message}</p>}
       {call && <VideoCall server={SERVER} token={user.token} appointment={call} onClose={() => setCall("")} />}
+
+      {!isDoctor && <MedicationTracker api={api} />}
 
       {!isDoctor && (
         <section className="booking-panel">

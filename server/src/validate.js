@@ -15,7 +15,7 @@ export const schemas = {
   login: z.object({ email, password: z.string().min(1).max(72) }),
   account: z.object({ name: text, email, password }),
   hospital: z.object({
-    name: text, address: text, phone: text,
+    name: text, address: text, phone: z.string().trim().max(50).optional().default(""),
     location: z.object({
       type: z.literal("Point"),
       coordinates: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])

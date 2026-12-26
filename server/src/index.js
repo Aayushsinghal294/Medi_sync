@@ -11,6 +11,7 @@ import status from "./routes/status.js";
 import search from "./routes/search.js";
 import requests from "./routes/requests.js";
 import care from "./routes/care.js";
+import medications from "./routes/medications.js";
 import { videoSignalling } from "./video.js";
 
 const app = express();
@@ -36,7 +37,7 @@ app.use("/api/hospitals", (req, res, next) => {
 });
 
 // Express 4 does not catch async errors, so wrap every route handler
-for (const router of [auth, hospitals, status, search, requests, care]) {
+for (const router of [auth, hospitals, status, search, requests, care, medications]) {
   for (const layer of router.stack) {
     for (const item of layer.route.stack) {
       const handler = item.handle;
@@ -55,6 +56,7 @@ app.use("/api/requests", (req, res, next) =>
 // Staff and patients both poll this route, so the limit is generous
 app.use("/api/requests", limit(120, 1), requests);
 app.use("/api/care", limit(120, 1), care);
+app.use("/api/medications", limit(120, 1), medications);
 app.use("/api/search", limit(30, 1), search);
 
 app.use((err, req, res, next) => {

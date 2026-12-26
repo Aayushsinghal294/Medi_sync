@@ -4,6 +4,7 @@ import Bed from "../models/Bed.js";
 import Department from "../models/Department.js";
 
 import { trafficMinutes } from "../travel.js";
+import { compareRankedHospitals, rankHospital } from "../searchRanking.js";
 
 const router = Router();
 const SPEED_KMH = 25;   // rough city speed until live traffic is added
@@ -46,13 +47,23 @@ router.get("/", async (req, res) => {
 
     results.push({
       id: h._id, name: h.name, address: h.address, phone: h.phone,
+      source: h.source?.provider === "openstreetmap" ? {
+        provider: h.source.provider,
+        osmType: h.source.osmType,
+        osmId: h.source.osmId
+      } : null,
       km: +(h.meters / 1000).toFixed(1),
       travelMin,
       liveTraffic: false,
       lat: h.location.coordinates[1],
       lng: h.location.coordinates[0],
       waitMin: Math.max(bedWait, doctorWait),
+      bedWaitMin: bedWait,
+      doctorWaitMin: doctorWait,
       bedsAvailable: bed.available,
+      bedsTotal: bed.total,
+      bedType: bed.type,
+      departmentName: depts[0].name,
       timeToCare: Math.max(travelMin, bedWait, doctorWait),
       updatedMinAgo: age,
       stale: age > STALE_MIN
@@ -71,9 +82,10 @@ router.get("/", async (req, res) => {
     }));
   }
 
-  // Fresh data first, then fastest care, then shortest trip
-  results.sort((a, b) =>
-    a.stale - b.stale || a.timeToCare - b.timeToCare || a.travelMin - b.travelMin);
+  for (const result of results) {
+    Object.assign(result, rankHospital(result));
+  }
+  results.sort(compareRankedHospitals);
   res.json(results.slice(0, 10));
 });
 

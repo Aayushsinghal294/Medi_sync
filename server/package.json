@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "seed": "node src/seedAdmin.js"
+    "seed": "node src/seedAdmin.js",
+    "import:osm": "node src/importOpenStreetMap.js",
+    "test": "node --test"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

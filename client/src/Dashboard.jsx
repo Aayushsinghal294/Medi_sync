@@ -55,7 +55,7 @@ function Form({ title, fields, values = {}, onSave, submitLabel = "Save" }) {
               max={name === "lat" ? 90 : name === "lng" ? 180 : undefined}
               minLength={name === "password" ? 8 : undefined}
               maxLength={name === "password" ? 72 : undefined}
-              defaultValue={values[name]} required />}
+              defaultValue={values[name]} required={name !== "phone"} />}
         </label>
       ))}
       <button disabled={saving}>{saving ? "Saving…" : submitLabel}</button>
@@ -68,6 +68,7 @@ export default function Dashboard() {
   const [user, setUser] = useState(storedUser);
   const [hospitals, setHospitals] = useState([]);
   const [selected, setSelected] = useState("");
+  const [hospitalFilter, setHospitalFilter] = useState("");
   const [details, setDetails] = useState(null);
   const [dept, setDept] = useState("");
   const [notice, setNotice] = useState("");
@@ -130,6 +131,9 @@ export default function Dashboard() {
   }
 
   const current = hospitals.find((h) => h._id === selected);
+  const visibleHospitals = hospitals.filter((hospital) =>
+    `${hospital.name} ${hospital.address} ${hospital.source?.provider === "openstreetmap" ? "OSM" : ""}`
+      .toLowerCase().includes(hospitalFilter.trim().toLowerCase()));
   return (
     <main className="dashboard-page">
       <header className="dashboard-heading">
@@ -144,6 +148,13 @@ export default function Dashboard() {
       {notice && <p className="notice" role="status" aria-live="polite">{notice}</p>}
 
       {isAdmin && <>
+        <section className="directory-import-note">
+          <h2>Import real hospital listings</h2>
+          <p>Run this from the server folder to import named OpenStreetMap hospital listings across India:</p>
+          <code>npm run import:osm</code>
+          <p>Imported listings are unverified and do not include reliable live bed or doctor availability. Confirm each facility, add its departments and bed data, and then verify it before it appears in patient search.</p>
+          <p>Source data: © OpenStreetMap contributors, available under the Open Database License (ODbL).</p>
+        </section>
         <Form title="Add hospital"
           fields={[["name", "Name"], ["address", "Address"], ["phone", "Phone"],
             ["lat", "Latitude", "number"], ["lng", "Longitude", "number"]]}
@@ -156,16 +167,43 @@ export default function Dashboard() {
           <div><p className="eyebrow">ADMINISTRATION</p><h2>Manage hospitals</h2></div>
           <span>{hospitals.length} total</span>
         </div>
+        <label>Find a hospital
+          <input type="search" value={hospitalFilter} onChange={(e) => setHospitalFilter(e.target.value)}
+            maxLength="200" placeholder="Search imported and managed hospitals" />
+        </label>
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">Choose a hospital</option>
-          {hospitals.map((h) => <option key={h._id} value={h._id}>{h.name} · {h.verified ? "verified" : "pending"}</option>)}
+          {visibleHospitals.map((h) => <option key={h._id} value={h._id}>
+            {h.name} · {h.verified ? "verified" : "pending"}
+            {h.source?.provider === "openstreetmap" ? " · OSM" : ""}
+          </option>)}
         </select>
+        {hospitalFilter && !visibleHospitals.length && <p className="empty-state">No hospitals match that search.</p>}
         {!hospitals.length && <p className="empty-state">No hospitals yet. Add one above to begin setup.</p>}
         {current && <section className="hospital-actions">
           <p><strong>{current.name}</strong> · {current.address}</p>
+          {current.source?.provider === "openstreetmap" && <p>
+            Imported from <a href={`https://www.openstreetmap.org/${current.source.osmType}/${current.source.osmId}`}
+              target="_blank" rel="noreferrer">OpenStreetMap</a>. Confirm the facility and its contact details before verification.
+          </p>}
           <p>Verification: <span className={`status-pill status-${current.verified ? "accepted" : "pending"}`}>
             {current.verified ? "verified" : "pending"}
           </span></p>
+          <Form key={`hospital-details-${id}`} title="Edit hospital details"
+            values={{
+              name: current.name,
+              address: current.address,
+              phone: current.phone || "",
+              lat: current.location.coordinates[1],
+              lng: current.location.coordinates[0]
+            }}
+            fields={[["name", "Name"], ["address", "Address"], ["phone", "Phone (optional)"],
+              ["lat", "Latitude", "number"], ["lng", "Longitude", "number"]]}
+            onSave={async ({ lat, lng, ...rest }) => {
+              await send(`/hospitals/${id}`, "PUT",
+                { ...rest, location: { type: "Point", coordinates: [+lng, +lat] } });
+              await load();
+            }} />
           <button onClick={() => runAdminAction(async () => {
             await send(`/hospitals/${id}`, "PUT", { verified: !current.verified });
           })}>{current.verified ? "Unverify hospital" : "Verify hospital"}</button>{" "}

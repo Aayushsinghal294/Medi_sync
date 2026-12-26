@@ -8,7 +8,11 @@ import MapView from "./MapView.jsx";
 const SERVER = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const API = `${SERVER}/api`;
 
-export default function Search() {
+function bedTypeLabel(type) {
+  return type === "icu" ? "ICU" : type === "ventilator" ? "ventilator" : "general";
+}
+
+export default function Search({ onContextChange, searchRequest, onSearchRequestHandled }) {
   const [treatment, setTreatment] = useState("");
   const [bed, setBed] = useState("general");
   const [results, setResults] = useState(null);
@@ -16,6 +20,7 @@ export default function Search() {
   const [liveStatus, setLiveStatus] = useState("");
   const [searchedBed, setSearchedBed] = useState("general");
   const [position, setPosition] = useState(null);
+  const [hasSearched, setHasSearched] = useState(false);
   const [patientName] = useState(() => {
     try {
       const patient = JSON.parse(sessionStorage.getItem("portal") || "null");
@@ -26,6 +31,37 @@ export default function Search() {
   });
 
   const lastQuery = useRef(null);
+  const resultsRef = useRef(null);
+  const scrollAfterSearchRef = useRef(false);
+
+  useEffect(() => {
+    const status = message === "Searching…"
+      ? "searching"
+      : results !== null
+        ? "complete"
+        : hasSearched
+          ? "failed"
+          : "idle";
+    onContextChange({
+      search: {
+        status,
+        hasSearched,
+        count: results?.length || 0,
+        results: (results || []).slice(0, 3).map((hospital) => ({
+          name: hospital.name,
+          rankingScore: hospital.rankingScore,
+          timeToCare: hospital.timeToCare
+        }))
+      }
+    });
+  }, [hasSearched, message, onContextChange, results]);
+
+  useEffect(() => {
+    if (results !== null && scrollAfterSearchRef.current) {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollAfterSearchRef.current = false;
+    }
+  }, [results]);
 
   // Refresh the shown results when a hospital changes its data
   useEffect(() => {
@@ -48,10 +84,12 @@ export default function Search() {
     return () => socket.disconnect();
   }, []);
 
-  function search(e) {
-    e.preventDefault();
+  function executeSearch(searchTreatment, searchBed, fromAssistant = false) {
+    scrollAfterSearchRef.current = fromAssistant;
+    lastQuery.current = null;
+    setHasSearched(true);
     setResults(null);
-    setSearchedBed(bed);
+    setSearchedBed(searchBed);
     if (!navigator.geolocation) {
       setMessage("This browser cannot share your location. In an emergency, call 108 or 112.");
       return;
@@ -61,7 +99,7 @@ export default function Search() {
       async ({ coords }) => {
         try {
           const query = new URLSearchParams({
-            lat: coords.latitude, lng: coords.longitude, treatment, bed
+            lat: coords.latitude, lng: coords.longitude, treatment: searchTreatment, bed: searchBed
           });
           lastQuery.current = query;
           const res = await fetch(`${API}/search?${query}`);
@@ -85,6 +123,19 @@ export default function Search() {
       { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
     );
   }
+
+  function search(e) {
+    e.preventDefault();
+    executeSearch(treatment, bed);
+  }
+
+  useEffect(() => {
+    if (!searchRequest) return;
+    setTreatment(searchRequest.treatment);
+    setBed(searchRequest.bed);
+    executeSearch(searchRequest.treatment, searchRequest.bed, true);
+    onSearchRequestHandled();
+  }, [searchRequest]);
 
   const busy = message === "Searching…";
 
@@ -122,9 +173,10 @@ export default function Search() {
         </form>
         <p className="search-status" role="status" aria-live="polite">{busy ? "" : message}</p>
         {liveStatus && <p className="live-status" role="status" aria-live="polite">{liveStatus}</p>}
-        {results?.length > 0 && <MapView position={position} hospitals={results} />}
-        <AnimatePresence>
-          {results?.map((h, i) => (
+        <div ref={resultsRef} id="search-results" className="search-results">
+          {results?.length > 0 && <MapView position={position} hospitals={results} />}
+          <AnimatePresence>
+            {results?.map((h, i) => (
             // "layout" makes cards glide to their new place when the ranking changes
             <motion.article key={h.id} layout className={i === 0 ? "card best" : "card"}
               initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }}
@@ -138,8 +190,35 @@ export default function Search() {
                 <p><b>{h.bedsAvailable}</b> beds free, {h.km} km away</p>
                 <p>{h.travelMin} min drive ({h.liveTraffic ? "live traffic" : "rough estimate"})</p>
                 <p className={h.stale ? "stale" : ""}>Updated {h.updatedMinAgo} min ago. Call before you go.</p>
+                {h.source?.provider === "openstreetmap" && <p className="source-attribution">
+                  Directory listing from <a href="https://www.openstreetmap.org/copyright"
+                    target="_blank" rel="noreferrer">© OpenStreetMap contributors (ODbL)</a>.
+                </p>}
+                <section className="match-breakdown" aria-label={`Why ${h.name} matches`}>
+                  <div className="match-heading">
+                    <h3>Why this matches</h3>
+                    <strong>{h.rankingScore}/100 match score</strong>
+                  </div>
+                  <p>Verified hospital with {h.departmentName} care and an on-duty doctor.</p>
+                  <p>
+                    {h.bedsAvailable > 0
+                      ? `${bedTypeLabel(h.bedType)} bed currently listed as available.`
+                      : `${bedTypeLabel(h.bedType)} bed wait estimate: ${h.bedWaitMin} min.`}
+                    {" "}Doctor wait estimate: {h.doctorWaitMin} min.
+                  </p>
+                  <ul>
+                    {h.rankingFactors.map((factor) => (
+                      <li key={factor.name}>
+                        <span>{factor.name}: {factor.detail}</span>
+                        <b>{factor.points}/{factor.maxPoints}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
                 <p className="actions">
-                  <a href={`tel:${h.phone}`}>Call hospital</a>
+                  {h.phone
+                    ? <a href={`tel:${h.phone}`}>Call hospital</a>
+                    : <span>Phone not listed</span>}
                   <a href={`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`}
                     target="_blank" rel="noreferrer">Directions</a>
                 </p>
@@ -147,8 +226,9 @@ export default function Search() {
                   etaMin={h.travelMin} patientName={patientName} />
               </div>
             </motion.article>
-          ))}
-        </AnimatePresence>
+            ))}
+          </AnimatePresence>
+        </div>
       </main>
     </MotionConfig>
   );
