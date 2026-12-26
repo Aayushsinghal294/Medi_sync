@@ -1,22 +1,31 @@
 import { useEffect, useState } from "react";
 
-export default function BedRequest({ api, hospital, bedType, etaMin }) {
+export default function BedRequest({ api, hospital, bedType, etaMin, patientName = "" }) {
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
   const [status, setStatus] = useState("");
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     if (!id) return;
     const timer = setInterval(async () => {
-      const res = await fetch(`${api}/requests/${id}/status`).catch(() => null);
-      if (res?.ok) setStatus((await res.json()).status);
+      try {
+        const res = await fetch(`${api}/requests/${id}/status`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+        setStatus(data.status);
+      } catch {
+        setStatus("status update unavailable; please call the hospital");
+      }
     }, 10000);
     return () => clearInterval(timer);
   }, [api, id]);
 
   async function send(e) {
     e.preventDefault();
-    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    const form = e.currentTarget;
+    const fields = Object.fromEntries(new FormData(form));
+    setSending(true);
     try {
       const res = await fetch(`${api}/requests`, {
         method: "POST",
@@ -28,18 +37,28 @@ export default function BedRequest({ api, hospital, bedType, etaMin }) {
       setId(data.id);
       setStatus("pending");
     } catch (err) {
-      setStatus(err.message);
+      setStatus(err.message || "Unable to send your request. Please call the hospital.");
+    } finally {
+      setSending(false);
     }
   }
 
-  if (id) return <p role="status">Request {status}. This is not a guaranteed bed, so call the hospital.</p>;
-  if (!open) return <p><button onClick={() => setOpen(true)}>Tell hospital I am coming</button></p>;
+  if (id) return <p className="request-confirmation" role="status" aria-live="polite">
+    Request status: <strong>{status}</strong>. This is not a guaranteed bed, so call the hospital.
+  </p>;
+  if (!open) return <p><button className="button-secondary" onClick={() => setOpen(true)}>Tell hospital I am coming</button></p>;
   return (
-    <form onSubmit={send}>
-      <input name="name" placeholder="Patient name" required />
-      <input name="phone" type="tel" placeholder="Phone number" required />
-      <button>Send request</button>
-      <p role="status">{status}</p>
+    <form className="request-form" onSubmit={send}>
+      <label>Patient name
+        <input name="name" autoComplete="name" defaultValue={patientName} maxLength="100" required />
+      </label>
+      <label>Phone number
+        <input name="phone" type="tel" autoComplete="tel" placeholder="+919876543210"
+          pattern="[+]?[0-9]{10,15}" title="Enter 10 to 15 digits, optionally starting with +"
+          maxLength="16" required />
+      </label>
+      <button disabled={sending}>{sending ? "Sending…" : "Send request"}</button>
+      <p role="status" aria-live="polite">{status}</p>
     </form>
   );
 }

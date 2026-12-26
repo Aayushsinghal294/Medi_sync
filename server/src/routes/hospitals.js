@@ -36,7 +36,7 @@ router.delete("/:id", admin, async (req, res) => {
   await Promise.all([
     Bed.deleteMany({ hospital: hospital._id }),
     Department.deleteMany({ hospital: hospital._id }),
-    User.deleteMany({ hospital: hospital._id, role: "staff" })
+    User.deleteMany({ hospital: hospital._id, role: { $in: ["staff", "doctor"] } })
   ]);
   res.status(204).end();
 });

@@ -13,23 +13,37 @@ export default function Search() {
   const [bed, setBed] = useState("general");
   const [results, setResults] = useState(null);
   const [message, setMessage] = useState("");
+  const [liveStatus, setLiveStatus] = useState("");
   const [searchedBed, setSearchedBed] = useState("general");
   const [position, setPosition] = useState(null);
+  const [patientName] = useState(() => {
+    try {
+      const patient = JSON.parse(sessionStorage.getItem("portal") || "null");
+      return patient?.role === "patient" ? patient.name : "";
+    } catch {
+      return "";
+    }
+  });
 
   const lastQuery = useRef(null);
 
   // Refresh the shown results when a hospital changes its data
   useEffect(() => {
     const socket = io(SERVER);
+    socket.on("connect", () => setLiveStatus(""));
+    socket.on("connect_error", () => setLiveStatus("Live refresh is unavailable. You can search again for current results."));
     socket.on("updated", async () => {
       if (!lastQuery.current) return;
       try {
         const res = await fetch(`${API}/search?${lastQuery.current}`);
-        if (!res.ok) return;
+        if (!res.ok) throw new Error("Refresh failed");
         const data = await res.json();
         setResults(data);
         setMessage(data.length ? "" : "No match found. In an emergency, call 108 or 112.");
-      } catch { /* keep the old results */ }
+        setLiveStatus("");
+      } catch {
+        setLiveStatus("Could not refresh results. Search again to check current availability.");
+      }
     });
     return () => socket.disconnect();
   }, []);
@@ -38,6 +52,10 @@ export default function Search() {
     e.preventDefault();
     setResults(null);
     setSearchedBed(bed);
+    if (!navigator.geolocation) {
+      setMessage("This browser cannot share your location. In an emergency, call 108 or 112.");
+      return;
+    }
     setMessage("Searching…");
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
@@ -56,7 +74,15 @@ export default function Search() {
           setMessage("Search failed. In an emergency, call 108 or 112.");
         }
       },
-      () => setMessage("Please allow location access. In an emergency, call 108 or 112.")
+      (error) => {
+        const reason = error.code === error.PERMISSION_DENIED
+          ? "Please allow location access."
+          : error.code === error.TIMEOUT
+            ? "Location lookup timed out. Please try again."
+            : "Your location is unavailable. Please try again.";
+        setMessage(`${reason} In an emergency, call 108 or 112.`);
+      },
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
     );
   }
 
@@ -81,7 +107,8 @@ export default function Search() {
           </label>
           <button disabled={busy}>{busy ? "Searching…" : "Find hospitals"}</button>
         </form>
-        <p role="status">{busy ? "" : message}</p>
+        <p className="search-status" role="status" aria-live="polite">{busy ? "" : message}</p>
+        {liveStatus && <p className="live-status" role="status" aria-live="polite">{liveStatus}</p>}
         {results?.length > 0 && <MapView position={position} hospitals={results} />}
         <AnimatePresence>
           {results?.map((h, i) => (
@@ -103,7 +130,8 @@ export default function Search() {
                   <a href={`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`}
                     target="_blank" rel="noreferrer">Directions</a>
                 </p>
-                <BedRequest api={API} hospital={h.id} bedType={searchedBed} etaMin={h.travelMin} />
+                <BedRequest api={API} hospital={h.id} bedType={searchedBed}
+                  etaMin={h.travelMin} patientName={patientName} />
               </div>
             </motion.article>
           ))}

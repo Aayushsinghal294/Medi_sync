@@ -18,21 +18,31 @@ export default function Incoming({ send, hospital }) {
     send(`/requests/${id}`, "PUT", { status }).then(load).catch((err) => setError(err.message));
 
   return (
-    <section>
-      <h3>Incoming patients</h3>
-      {error && <p>{error}</p>}
-      {!list.length && <p>No requests.</p>}
-      {list.map((r) => (
-        <article key={r._id}>
-          <p>{r.name} · {r.phone} · {r.bedType} · about {r.etaMin} min away when sent at {new Date(r.createdAt).toLocaleTimeString()}</p>
+    <section className="incoming-section">
+      <div className="section-heading">
+        <div><p className="eyebrow">LIVE QUEUE</p><h2>Incoming patients</h2></div>
+        <span>{list.length} requests</span>
+      </div>
+      {error && <p className="notice" role="alert">{error}</p>}
+      {!list.length && !error && <p className="empty-state">No patient requests at the moment.</p>}
+      <div className="incoming-list">
+        {list.map((r) => (
+        <article className="incoming-patient" key={r._id}>
+          <div className="appointment-topline">
+            <h3>{r.name}</h3>
+            <span className={`status-pill status-${r.status}`}>{r.status}</span>
+          </div>
+          <p><a href={`tel:${r.phone}`}>{r.phone}</a> · {r.bedType} · about {r.etaMin} min away</p>
+          <p className="muted">Request sent at {new Date(r.createdAt).toLocaleTimeString()}</p>
           {r.status === "pending" ? (
             <>
-              <button onClick={() => decide(r._id, "accepted")}>Accept</button>{" "}
-              <button onClick={() => decide(r._id, "declined")}>Decline</button>
+              <button type="button" onClick={() => decide(r._id, "accepted")}>Accept</button>{" "}
+              <button type="button" className="button-secondary" onClick={() => decide(r._id, "declined")}>Decline</button>
             </>
-          ) : <p>{r.status}</p>}
+          ) : null}
         </article>
-      ))}
+        ))}
+      </div>
     </section>
   );
 }

@@ -10,6 +10,8 @@ import hospitals from "./routes/hospitals.js";
 import status from "./routes/status.js";
 import search from "./routes/search.js";
 import requests from "./routes/requests.js";
+import care from "./routes/care.js";
+import { videoSignalling } from "./video.js";
 
 const app = express();
 const origin = process.env.CLIENT_URL || "http://localhost:5173";
@@ -23,6 +25,8 @@ app.use(express.json());
 const server = createServer(app);
 const io = new Server(server, { cors: { origin } });
 
+videoSignalling(io);
+
 // Tell open pages to refresh after any successful hospital change
 app.use("/api/hospitals", (req, res, next) => {
   res.on("finish", () => {
@@ -32,7 +36,7 @@ app.use("/api/hospitals", (req, res, next) => {
 });
 
 // Express 4 does not catch async errors, so wrap every route handler
-for (const router of [auth, hospitals, status, search, requests]) {
+for (const router of [auth, hospitals, status, search, requests, care]) {
   for (const layer of router.stack) {
     for (const item of layer.route.stack) {
       const handler = item.handle;
@@ -50,6 +54,7 @@ app.use("/api/requests", (req, res, next) =>
   req.method === "POST" ? createLimit(req, res, next) : next());
 // Staff and patients both poll this route, so the limit is generous
 app.use("/api/requests", limit(120, 1), requests);
+app.use("/api/care", limit(120, 1), care);
 app.use("/api/search", limit(30, 1), search);
 
 app.use((err, req, res, next) => {

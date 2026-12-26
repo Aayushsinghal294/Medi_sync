@@ -42,9 +42,13 @@ router.put("/:id", editor, validate(decision), async (req, res) => {
   const request = await Request.findById(req.params.id);
   if (!request) return res.status(404).json({ message: "Request expired" });
   if (ownOnly(req.user, request.hospital)) return res.status(403).json({ message: "Not your hospital" });
-  request.status = req.body.status;
-  await request.save();
-  res.json(request);
+  const updated = await Request.findOneAndUpdate(
+    { _id: request._id, status: "pending" },
+    { status: req.body.status },
+    { new: true, runValidators: true }
+  );
+  if (!updated) return res.status(409).json({ message: "This request has already been decided" });
+  res.json(updated);
 });
 
 export default router;

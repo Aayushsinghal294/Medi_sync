@@ -5,6 +5,14 @@ import Incoming from "./Incoming.jsx";
 const SERVER = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const API = `${SERVER}/api`;
 
+function storedUser() {
+  try {
+    return JSON.parse(sessionStorage.getItem("user") || "null");
+  } catch {
+    return null;
+  }
+}
+
 async function api(path, method = "GET", body, token) {
   const res = await fetch(API + path, {
     method,
@@ -19,14 +27,19 @@ async function api(path, method = "GET", body, token) {
 // A small form: collects named fields and hands them to onSave
 function Form({ title, fields, values = {}, onSave, submitLabel = "Save" }) {
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
   async function submit(e) {
     e.preventDefault();
     const form = e.target;
+    setSaving(true);
+    setMessage("");
     try {
       await onSave(Object.fromEntries(new FormData(form)));
       setMessage("Saved");
     } catch (err) {
-      setMessage(err.message);
+      setMessage(err.message || "Unable to save changes.");
+    } finally {
+      setSaving(false);
     }
   }
   return (
@@ -36,26 +49,45 @@ function Form({ title, fields, values = {}, onSave, submitLabel = "Save" }) {
         <label key={name}>{label}
           {options
             ? <select name={name} defaultValue={values[name]}>{options.map((o) => <option key={o}>{o}</option>)}</select>
-            : <input name={name} type={type} step="any" defaultValue={values[name]} required />}
+            : <input name={name} type={type}
+              step={type === "number" && name !== "lat" && name !== "lng" ? 1 : name === "lat" || name === "lng" ? "any" : undefined}
+              min={name === "lat" ? -90 : name === "lng" ? -180 : type === "number" ? 0 : undefined}
+              max={name === "lat" ? 90 : name === "lng" ? 180 : undefined}
+              minLength={name === "password" ? 8 : undefined}
+              maxLength={name === "password" ? 72 : undefined}
+              defaultValue={values[name]} required />}
         </label>
       ))}
-      <button>{submitLabel}</button>
-      <p role="status">{message}</p>
+      <button disabled={saving}>{saving ? "Saving…" : submitLabel}</button>
+      <p role="status" aria-live="polite">{message}</p>
     </form>
   );
 }
 
 export default function Dashboard() {
-  const [user, setUser] = useState(() => JSON.parse(sessionStorage.getItem("user") || "null"));
+  const [user, setUser] = useState(storedUser);
   const [hospitals, setHospitals] = useState([]);
   const [selected, setSelected] = useState("");
   const [details, setDetails] = useState(null);
   const [dept, setDept] = useState("");
+  const [notice, setNotice] = useState("");
   const isAdmin = user?.role === "admin";
-  const canManage = user?.role === "admin" || user?.role === "staff";
+  const canManage = isAdmin || user?.role === "staff";
   const id = isAdmin ? selected : user?.hospital;
   const send = (path, method, body) => api(path, method, body, user.token);
-  const load = () => send("/hospitals/all").then(setHospitals).catch(() => logout());
+  const load = () => send("/hospitals/all").then((data) => {
+    setHospitals(data);
+    setNotice("");
+  }).catch((error) => setNotice(error.message));
+  const runAdminAction = async (action) => {
+    setNotice("");
+    try {
+      await action();
+      await load();
+    } catch (error) {
+      setNotice(error.message || "Unable to update the hospital.");
+    }
+  };
 
   useEffect(() => { if (isAdmin) load(); }, [user]);
 
@@ -67,7 +99,7 @@ export default function Dashboard() {
     let current = true;
     send(`/hospitals/${id}/manage`)
       .then((data) => current && setDetails(data))
-      .catch(() => current && logout());
+      .catch((error) => current && setNotice(error.message));
     return () => { current = false; };
   }, [user, id]);
 
@@ -78,39 +110,38 @@ export default function Dashboard() {
 
   if (!canManage) {
     return (
-      <main className="portal-page">
-        <section className="portal-intro">
+      <main className="dashboard-page">
+        <section className="page-intro">
           <p className="eyebrow">HOSPITAL PORTAL</p>
           <h1>Manage hospital availability</h1>
-          <p>Sign in with your staff or administrator account to update beds, departments, and incoming patient requests.</p>
+          <p>Staff and administrators can update bed availability, departments, doctors, and incoming patient requests.</p>
         </section>
-        <Form title="Staff / admin sign in"
-          submitLabel="Sign in"
+        <Form title="Staff / admin sign in" submitLabel="Sign in"
           fields={[["email", "Email", "email"], ["password", "Password", "password"]]}
           onSave={async (values) => {
             const data = await api("/auth/login", "POST", values);
-            if (data.role !== "admin" && data.role !== "staff") {
-              throw new Error("Patient accounts cannot access the hospital portal.");
-            }
+            if (!["admin", "staff"].includes(data.role)) throw new Error("Patient and doctor accounts use the patient / doctor portal.");
             sessionStorage.setItem("user", JSON.stringify(data));
             setUser(data);
           }} />
-        <p className="portal-note">Looking for hospital care? <a href="#search">Search nearby hospitals</a> or <a href="#account">open patient sign in</a>.</p>
+        <p className="portal-help">Patient or doctor? <a href="#portal">Open the patient / doctor portal</a>.</p>
       </main>
     );
   }
 
   const current = hospitals.find((h) => h._id === selected);
   return (
-    <main className="portal-page">
-      <section className="portal-welcome">
+    <main className="dashboard-page">
+      <header className="dashboard-heading">
         <div>
           <p className="eyebrow">HOSPITAL PORTAL</p>
           <h1>Welcome, {user.name}</h1>
-          <p>Signed in as {user.role}. Keep availability and incoming requests up to date.</p>
+          <p>Signed in as {user.role}. Keep hospital information current for patients and staff.</p>
         </div>
-        <button className="button-secondary" onClick={logout}>Sign out</button>
-      </section>
+        <button type="button" className="button-secondary" onClick={logout}>Sign out</button>
+      </header>
+
+      {notice && <p className="notice" role="status" aria-live="polite">{notice}</p>}
 
       {isAdmin && <>
         <Form title="Add hospital"
@@ -121,23 +152,29 @@ export default function Dashboard() {
               { ...rest, location: { type: "Point", coordinates: [+lng, +lat] } });
             await load();
           }} />
-        <h3>Manage hospital</h3>
+        <div className="section-heading">
+          <div><p className="eyebrow">ADMINISTRATION</p><h2>Manage hospitals</h2></div>
+          <span>{hospitals.length} total</span>
+        </div>
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">Choose a hospital</option>
-          {hospitals.map((h) => <option key={h._id} value={h._id}>{h.name}</option>)}
+          {hospitals.map((h) => <option key={h._id} value={h._id}>{h.name} · {h.verified ? "verified" : "pending"}</option>)}
         </select>
-        {current && <p>
-          <button onClick={async () => {
+        {!hospitals.length && <p className="empty-state">No hospitals yet. Add one above to begin setup.</p>}
+        {current && <section className="hospital-actions">
+          <p><strong>{current.name}</strong> · {current.address}</p>
+          <p>Verification: <span className={`status-pill status-${current.verified ? "accepted" : "pending"}`}>
+            {current.verified ? "verified" : "pending"}
+          </span></p>
+          <button onClick={() => runAdminAction(async () => {
             await send(`/hospitals/${id}`, "PUT", { verified: !current.verified });
-            load();
-          }}>{current.verified ? "Unverify" : "Verify"}</button>{" "}
-          <button onClick={async () => {
+          })}>{current.verified ? "Unverify hospital" : "Verify hospital"}</button>{" "}
+          <button className="button-danger" onClick={() => runAdminAction(async () => {
             if (!confirm(`Delete ${current.name}?`)) return;
             await send(`/hospitals/${id}`, "DELETE");
             setSelected("");
-            load();
-          }}>Delete</button>
-        </p>}
+          })}>Delete hospital</button>
+        </section>}
       </>}
 
       {id && details && <div key={id}>
@@ -174,6 +211,10 @@ export default function Dashboard() {
             });
             await loadDetails();
           }} />
+        {isAdmin && <Form title="Add doctor"
+          fields={[["name", "Name"], ["email", "Email", "email"], ["password", "Password (8+)", "password"],
+            ["department", "Department"]]}
+          onSave={(values) => send("/care/doctors", "POST", { ...values, hospital: id })} />}
         {isAdmin && <Form title="Create staff account"
           fields={[["name", "Name"], ["email", "Email", "email"], ["password", "Password (8+)", "password"]]}
           onSave={(values) => send(`/hospitals/${id}/staff`, "POST", values)} />}
