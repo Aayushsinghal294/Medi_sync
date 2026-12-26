@@ -74,7 +74,7 @@ router.get("/", async (req, res) => {
   // Fresh data first, then fastest care, then shortest trip
   results.sort((a, b) =>
     a.stale - b.stale || a.timeToCare - b.timeToCare || a.travelMin - b.travelMin);
-  res.json(top);
+  res.json(results.slice(0, 10));
 });
 
 export default router;

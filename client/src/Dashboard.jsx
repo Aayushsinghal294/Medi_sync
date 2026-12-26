@@ -17,7 +17,7 @@ async function api(path, method = "GET", body, token) {
 }
 
 // A small form: collects named fields and hands them to onSave
-function Form({ title, fields, values = {}, onSave }) {
+function Form({ title, fields, values = {}, onSave, submitLabel = "Save" }) {
   const [message, setMessage] = useState("");
   async function submit(e) {
     e.preventDefault();
@@ -39,8 +39,8 @@ function Form({ title, fields, values = {}, onSave }) {
             : <input name={name} type={type} step="any" defaultValue={values[name]} required />}
         </label>
       ))}
-      <button>Save</button>
-      <p>{message}</p>
+      <button>{submitLabel}</button>
+      <p role="status">{message}</p>
     </form>
   );
 }
@@ -52,6 +52,7 @@ export default function Dashboard() {
   const [details, setDetails] = useState(null);
   const [dept, setDept] = useState("");
   const isAdmin = user?.role === "admin";
+  const canManage = user?.role === "admin" || user?.role === "staff";
   const id = isAdmin ? selected : user?.hospital;
   const send = (path, method, body) => api(path, method, body, user.token);
   const load = () => send("/hospitals/all").then(setHospitals).catch(() => logout());
@@ -75,25 +76,41 @@ export default function Dashboard() {
     setUser(null);
   }
 
-  if (!user) {
+  if (!canManage) {
     return (
-      <main>
-        <Form title="Staff / admin login"
+      <main className="portal-page">
+        <section className="portal-intro">
+          <p className="eyebrow">HOSPITAL PORTAL</p>
+          <h1>Manage hospital availability</h1>
+          <p>Sign in with your staff or administrator account to update beds, departments, and incoming patient requests.</p>
+        </section>
+        <Form title="Staff / admin sign in"
+          submitLabel="Sign in"
           fields={[["email", "Email", "email"], ["password", "Password", "password"]]}
           onSave={async (values) => {
             const data = await api("/auth/login", "POST", values);
-            if (data.role === "patient") throw new Error("Not allowed");
+            if (data.role !== "admin" && data.role !== "staff") {
+              throw new Error("Patient accounts cannot access the hospital portal.");
+            }
             sessionStorage.setItem("user", JSON.stringify(data));
             setUser(data);
           }} />
+        <p className="portal-note">Looking for hospital care? <a href="#search">Search nearby hospitals</a> or <a href="#account">open patient sign in</a>.</p>
       </main>
     );
   }
 
   const current = hospitals.find((h) => h._id === selected);
   return (
-    <main>
-      <p>{user.name} ({user.role}) <button onClick={logout}>Log out</button></p>
+    <main className="portal-page">
+      <section className="portal-welcome">
+        <div>
+          <p className="eyebrow">HOSPITAL PORTAL</p>
+          <h1>Welcome, {user.name}</h1>
+          <p>Signed in as {user.role}. Keep availability and incoming requests up to date.</p>
+        </div>
+        <button className="button-secondary" onClick={logout}>Sign out</button>
+      </section>
 
       {isAdmin && <>
         <Form title="Add hospital"
